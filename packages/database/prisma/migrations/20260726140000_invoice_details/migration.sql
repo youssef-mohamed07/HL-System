@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "details" JSONB NOT NULL DEFAULT '{}';

@@ -1,0 +1,2657 @@
+// HighLevel ERP — Foundation schema
+// Tenancy: shared DB + tenant_id + PostgreSQL RLS (see migrations)
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgcrypto]
+}
+
+// =============================================================================
+// Enums
+// =============================================================================
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  TRIAL
+  CANCELLED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INVITED
+  DISABLED
+}
+
+enum RoleScope {
+  PLATFORM
+  TENANT
+}
+
+enum RoleAudience {
+  INTERNAL
+  CLIENT
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  TRIALING
+}
+
+enum AuditActorType {
+  PLATFORM_USER
+  TENANT_USER
+  SYSTEM
+}
+
+enum EntityStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum TeamMemberStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum TeamMemberRole {
+  LEAD
+  MEMBER
+  CONTRIBUTOR
+}
+
+enum CustomFieldType {
+  TEXT
+  NUMBER
+  DATE
+  BOOLEAN
+  SELECT
+  MULTI_SELECT
+}
+
+enum TaggableEntityType {
+  CLIENT_WORKSPACE
+  CLIENT
+  COMPANY
+  DEAL
+  PROJECT
+  TASK
+  FILE
+  DELIVERABLE
+  USER
+  TEAM
+  BUSINESS_UNIT
+}
+
+enum CustomFieldEntityType {
+  CLIENT_WORKSPACE
+  CLIENT
+  COMPANY
+  DEAL
+  PROJECT
+  TASK
+  BRIEF
+  USER
+  TEAM
+  BUSINESS_UNIT
+}
+
+enum LabelableEntityType {
+  CLIENT_WORKSPACE
+  CLIENT
+  COMPANY
+  DEAL
+  PROJECT
+  TASK
+  FILE
+  DELIVERABLE
+  USER
+  TEAM
+  BUSINESS_UNIT
+}
+
+enum CrmClientStatus {
+  LEAD
+  QUALIFIED
+  PROPOSAL_SENT
+  NEGOTIATION
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  LOST
+  ARCHIVED
+}
+
+enum CrmPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum CrmActivityType {
+  CALL
+  EMAIL
+  MEETING
+  WHATSAPP
+  NOTE
+  STATUS_CHANGE
+  FILE_UPLOAD
+  CONTRACT_SIGNED
+  OTHER
+}
+
+enum CrmContractStatus {
+  DRAFT
+  SENT
+  SIGNED
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum CrmMeetingOutcome {
+  SCHEDULED
+  COMPLETED
+  NO_SHOW
+  RESCHEDULED
+  CANCELLED
+}
+
+enum CrmFileFolder {
+  CONTRACTS
+  BRAND_ASSETS
+  IDENTITY
+  PACKAGING
+  PRINT
+  BRIEFS
+  INVOICES
+  OTHER
+}
+
+enum BrandKitStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  ARCHIVED
+}
+
+enum WebsiteWorkspaceStatus {
+  DISCOVERY
+  WIREFRAMES
+  UI
+  DEVELOPMENT
+  QA
+  DEPLOYMENT
+  LIVE
+  ARCHIVED
+}
+
+// =============================================================================
+// Platform (not tenant-scoped / no RLS on tenant_id)
+// =============================================================================
+
+model Plan {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code         String   @unique
+  name         String
+  description  String?
+  maxUsers     Int      @default(25) @map("max_users")
+  maxStorageGb Int      @default(50) @map("max_storage_gb")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tenants       Tenant[]
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Tenant {
+  id        String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug      String       @unique
+  name      String
+  status    TenantStatus @default(TRIAL)
+  branding  Json         @default("{}")
+  planId    String?      @map("plan_id") @db.Uuid
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+
+  plan            Plan?              @relation(fields: [planId], references: [id])
+  subscriptions   Subscription[]
+  memberships     TenantMembership[]
+  roles           Role[]
+  userRoles       UserRole[]
+  clientUserAccess ClientUserAccess[]
+  refreshTokens   RefreshToken[]
+  sessions        Session[]
+  files           FileObject[]
+  auditLogs       AuditLog[]
+  users           User[]
+
+  businessUnits              BusinessUnit[]
+  departments                Department[]
+  positions                  Position[]
+  teams                      Team[]
+  teamMembers                TeamMember[]
+  tenantServices             TenantService[]
+  clientWorkspaces           ClientWorkspace[]
+  tags                       Tag[]
+  tagAssignments             TagAssignment[]
+  labels                     Label[]
+  labelAssignments           LabelAssignment[]
+  customFieldDefinitions     CustomFieldDefinition[]
+  customFieldValues          CustomFieldValue[]
+  userBusinessUnits          UserBusinessUnit[]
+  clientWorkspaceBusinessUnits ClientWorkspaceBusinessUnit[]
+
+  crmCompanies       CrmCompany[]
+  crmClients         CrmClient[]
+  crmContacts        CrmContact[]
+  crmPipelineStages CrmPipelineStage[]
+  crmDeals           CrmDeal[]
+  crmActivities      CrmActivity[]
+  crmMeetings        CrmMeeting[]
+  crmNotes           CrmNote[]
+  crmFileFolders     CrmClientFolder[]
+  crmFiles           CrmClientFile[]
+  crmContracts       CrmContract[]
+  projects           Project[]
+  projectMembers     ProjectMember[]
+  projectLinks       ProjectLink[]
+  socialPosts        SocialPost[]
+  projectAds         ProjectAd[]
+  tasks              Task[]
+  deliverables       Deliverable[]
+  workComments       WorkComment[]
+  invoices           Invoice[]
+  supportTickets     SupportTicket[]
+  ticketEvents       TicketEvent[]
+  notifications      Notification[]
+  notificationPreferences NotificationPreference[]
+  notificationDigests NotificationDigest[]
+  taskChecklistItems TaskChecklistItem[]
+  taskDependencies   TaskDependency[]
+  timeEntries        TimeEntry[]
+  taskWatchers       TaskWatcher[]
+  taskAttachments    TaskAttachment[]
+  leaveRequests      LeaveRequest[]
+  calendarEvents     CalendarEvent[]
+  briefs             Brief[]
+  briefTemplates     BriefTemplate[]
+  deliverableVersions DeliverableVersion[]
+  approvalEvents     ApprovalEvent[]
+  annotations        Annotation[]
+  conversations      Conversation[]
+  messages           Message[]
+  tenantIntegrations TenantIntegration[]
+  reportSchedules    ReportSchedule[]
+  generatedReports   GeneratedReport[]
+  invoiceLineItems   InvoiceLineItem[]
+  clientBrandKits    ClientBrandKit[]
+  websiteWorkspaces  WebsiteWorkspace[]
+
+  @@index([status])
+  @@map("tenants")
+}
+
+model Subscription {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId           String             @map("tenant_id") @db.Uuid
+  planId             String             @map("plan_id") @db.Uuid
+  status             SubscriptionStatus @default(TRIALING)
+  currentPeriodStart DateTime           @map("current_period_start")
+  currentPeriodEnd   DateTime           @map("current_period_end")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan   Plan   @relation(fields: [planId], references: [id])
+
+  @@index([tenantId])
+  @@map("subscriptions")
+}
+
+model PlatformUser {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String    @unique
+  firstName    String    @map("first_name")
+  lastName     String    @map("last_name")
+  passwordHash String    @map("password_hash")
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  refreshTokens RefreshToken[]
+  sessions      Session[]
+  auditLogs     AuditLog[]
+
+  @@map("platform_users")
+}
+
+// =============================================================================
+// Identity (tenant-scoped users — email unique per tenant)
+// =============================================================================
+
+model User {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  email       String
+  firstName   String    @map("first_name")
+  lastName    String    @map("last_name")
+  avatarUrl   String?   @map("avatar_url")
+  isActive    Boolean   @default(true) @map("is_active")
+  lastLoginAt DateTime? @map("last_login_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  credential   UserCredential?
+  memberships  TenantMembership[]
+  userRoles    UserRole[]
+  clientAccess ClientUserAccess[]
+  refreshTokens RefreshToken[]
+  sessions     Session[]
+  files        FileObject[]      @relation("UploadedFiles")
+  auditLogs    AuditLog[]
+
+  ownedClientWorkspaces      ClientWorkspace[] @relation("ClientWorkspaceOwner")
+  managedClientWorkspaces    ClientWorkspace[] @relation("ClientWorkspaceAccountManager")
+  teamMemberships            TeamMember[]
+  userBusinessUnits          UserBusinessUnit[]
+  createdBusinessUnits       BusinessUnit[]    @relation("BusinessUnitCreatedBy")
+  updatedBusinessUnits       BusinessUnit[]    @relation("BusinessUnitUpdatedBy")
+  createdDepartments         Department[]      @relation("DepartmentCreatedBy")
+  updatedDepartments         Department[]      @relation("DepartmentUpdatedBy")
+  createdPositions           Position[]        @relation("PositionCreatedBy")
+  updatedPositions           Position[]        @relation("PositionUpdatedBy")
+  createdTeams               Team[]            @relation("TeamCreatedBy")
+  updatedTeams               Team[]            @relation("TeamUpdatedBy")
+  createdTeamMembers         TeamMember[]      @relation("TeamMemberCreatedBy")
+  updatedTeamMembers         TeamMember[]      @relation("TeamMemberUpdatedBy")
+  createdTenantServices      TenantService[]   @relation("TenantServiceCreatedBy")
+  updatedTenantServices      TenantService[]   @relation("TenantServiceUpdatedBy")
+  createdClientWorkspaces    ClientWorkspace[] @relation("ClientWorkspaceCreatedBy")
+  updatedClientWorkspaces    ClientWorkspace[] @relation("ClientWorkspaceUpdatedBy")
+  createdTags                Tag[]             @relation("TagCreatedBy")
+  updatedTags                Tag[]             @relation("TagUpdatedBy")
+  createdLabels              Label[]           @relation("LabelCreatedBy")
+  updatedLabels              Label[]           @relation("LabelUpdatedBy")
+  createdCustomFields        CustomFieldDefinition[] @relation("CustomFieldCreatedBy")
+  updatedCustomFields        CustomFieldDefinition[] @relation("CustomFieldUpdatedBy")
+
+  managedCrmClients          CrmClient[]   @relation("CrmClientAccountManager")
+  createdCrmCompanies        CrmCompany[]  @relation("CrmCompanyCreatedBy")
+  updatedCrmCompanies        CrmCompany[]  @relation("CrmCompanyUpdatedBy")
+  createdCrmClients          CrmClient[]   @relation("CrmClientCreatedBy")
+  updatedCrmClients          CrmClient[]   @relation("CrmClientUpdatedBy")
+  createdCrmContacts         CrmContact[]  @relation("CrmContactCreatedBy")
+  updatedCrmContacts         CrmContact[]  @relation("CrmContactUpdatedBy")
+  ownedCrmDeals              CrmDeal[]     @relation("CrmDealOwner")
+  createdCrmDeals            CrmDeal[]     @relation("CrmDealCreatedBy")
+  updatedCrmDeals            CrmDeal[]     @relation("CrmDealUpdatedBy")
+  createdCrmActivities       CrmActivity[] @relation("CrmActivityCreatedBy")
+  updatedCrmActivities       CrmActivity[] @relation("CrmActivityUpdatedBy")
+  createdCrmMeetings         CrmMeeting[]  @relation("CrmMeetingCreatedBy")
+  updatedCrmMeetings         CrmMeeting[]  @relation("CrmMeetingUpdatedBy")
+  createdCrmNotes            CrmNote[]     @relation("CrmNoteCreatedBy")
+  updatedCrmNotes            CrmNote[]     @relation("CrmNoteUpdatedBy")
+  createdCrmFiles            CrmClientFile[] @relation("CrmFileCreatedBy")
+  updatedCrmFiles            CrmClientFile[] @relation("CrmFileUpdatedBy")
+  createdCrmContracts        CrmContract[] @relation("CrmContractCreatedBy")
+  updatedCrmContracts        CrmContract[] @relation("CrmContractUpdatedBy")
+  meetingAttendances         CrmMeetingAttendee[]
+
+  ownedProjects              Project[]       @relation("ProjectOwner")
+  projectMemberships         ProjectMember[]
+  assignedTasks              Task[]          @relation("TaskAssignee")
+  createdTasks               Task[]          @relation("TaskCreatedBy")
+  updatedTasks               Task[]          @relation("TaskUpdatedBy")
+  assignedDeliverables       Deliverable[]   @relation("DeliverableAssignee")
+  createdProjects            Project[]       @relation("ProjectCreatedBy")
+  updatedProjects            Project[]       @relation("ProjectUpdatedBy")
+  createdDeliverables        Deliverable[]   @relation("DeliverableCreatedBy")
+  updatedDeliverables        Deliverable[]   @relation("DeliverableUpdatedBy")
+  createdProjectLinks        ProjectLink[]   @relation("ProjectLinkCreatedBy")
+  updatedProjectLinks        ProjectLink[]   @relation("ProjectLinkUpdatedBy")
+  createdSocialPosts         SocialPost[]    @relation("SocialPostCreatedBy")
+  updatedSocialPosts         SocialPost[]    @relation("SocialPostUpdatedBy")
+  assignedSocialPosts        SocialPost[]    @relation("SocialPostAssignee")
+  createdProjectAds          ProjectAd[]     @relation("ProjectAdCreatedBy")
+  updatedProjectAds          ProjectAd[]     @relation("ProjectAdUpdatedBy")
+  assignedProjectAds         ProjectAd[]     @relation("ProjectAdAssignee")
+  workComments               WorkComment[]   @relation("WorkCommentAuthor")
+  notifications              Notification[]  @relation("NotificationRecipient")
+  notificationPreferences    NotificationPreference[]
+  notificationDigests        NotificationDigest[] @relation("NotificationDigestUser")
+  timeEntries                TimeEntry[]     @relation("TimeEntryUser")
+  taskWatchers               TaskWatcher[]   @relation("TaskWatcherUser")
+  taskAttachmentsCreated     TaskAttachment[] @relation("TaskAttachmentCreatedBy")
+  leaveRequests              LeaveRequest[]  @relation("LeaveRequestUser")
+  leaveApprovals             LeaveRequest[]  @relation("LeaveRequestApprover")
+  calendarEventsOwned        CalendarEvent[] @relation("CalendarEventOwner")
+  briefsCreated              Brief[]         @relation("BriefCreatedBy")
+  briefsAssigned             Brief[]         @relation("BriefAssignee")
+  briefsReviewed             Brief[]         @relation("BriefReviewedBy")
+  approvalEvents             ApprovalEvent[] @relation("ApprovalEventActor")
+  annotations                Annotation[]    @relation("AnnotationAuthor")
+  conversationsAsStaff       Conversation[]  @relation("ConversationStaff")
+  messagesSent               Message[]       @relation("MessageSender")
+  ticketsAssigned            SupportTicket[] @relation("TicketAssignee")
+  ticketsCreated             SupportTicket[] @relation("TicketCreatedBy")
+  ticketsUpdated             SupportTicket[] @relation("TicketUpdatedBy")
+  ticketEvents               TicketEvent[]   @relation("TicketEventActor")
+  reportSchedulesCreated     ReportSchedule[] @relation("ReportScheduleCreatedBy")
+  createdBrandKits           ClientBrandKit[] @relation("BrandKitCreatedBy")
+  updatedBrandKits           ClientBrandKit[] @relation("BrandKitUpdatedBy")
+  createdWebsiteWorkspaces   WebsiteWorkspace[] @relation("WebsiteWorkspaceCreatedBy")
+  updatedWebsiteWorkspaces   WebsiteWorkspace[] @relation("WebsiteWorkspaceUpdatedBy")
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+  @@map("users")
+}
+
+model UserCredential {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String   @unique @map("user_id") @db.Uuid
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_credentials")
+}
+
+model TenantMembership {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String           @map("tenant_id") @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  status    MembershipStatus @default(INVITED)
+  invitedAt DateTime?        @map("invited_at")
+  joinedAt  DateTime?        @map("joined_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@index([userId])
+  @@map("tenant_memberships")
+}
+
+model RefreshToken {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tokenHash       String    @unique @map("token_hash")
+  familyId        String    @map("family_id") @db.Uuid
+  userId          String?   @map("user_id") @db.Uuid
+  platformUserId  String?   @map("platform_user_id") @db.Uuid
+  tenantId        String?   @map("tenant_id") @db.Uuid
+  sessionId       String    @map("session_id") @db.Uuid
+  expiresAt       DateTime  @map("expires_at")
+  revokedAt       DateTime? @map("revoked_at")
+  replacedByHash  String?   @map("replaced_by_hash")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platformUser PlatformUser? @relation(fields: [platformUserId], references: [id], onDelete: Cascade)
+  tenant       Tenant?       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session      Session       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([userId])
+  @@index([platformUserId])
+  @@index([tenantId])
+  @@map("refresh_tokens")
+}
+
+model Session {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String?   @map("user_id") @db.Uuid
+  platformUserId String?   @map("platform_user_id") @db.Uuid
+  tenantId       String?   @map("tenant_id") @db.Uuid
+  userAgent      String?   @map("user_agent")
+  ipAddress      String?   @map("ip_address")
+  expiresAt      DateTime  @map("expires_at")
+  revokedAt      DateTime? @map("revoked_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  user          User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platformUser  PlatformUser?  @relation(fields: [platformUserId], references: [id], onDelete: Cascade)
+  tenant        Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+  @@index([platformUserId])
+  @@index([tenantId])
+  @@map("sessions")
+}
+
+// =============================================================================
+// RBAC (dynamic)
+// =============================================================================
+
+model Permission {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key         String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model Role {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String?   @map("tenant_id") @db.Uuid
+  key         String
+  name        String
+  description String?
+  scope       RoleScope
+  audience    RoleAudience @default(INTERNAL)
+  isSystem    Boolean   @default(false) @map("is_system")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  tenant          Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rolePermissions RolePermission[]
+  userRoles       UserRole[]
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@index([scope])
+  @@map("roles")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  id       String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId   String  @map("user_id") @db.Uuid
+  roleId   String  @map("role_id") @db.Uuid
+  tenantId String? @map("tenant_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role    @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([tenantId])
+  @@map("user_roles")
+}
+
+model ClientUserAccess {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  clientId  String   @map("client_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client CrmClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientId])
+  @@index([tenantId, userId])
+  @@index([tenantId, clientId])
+  @@map("client_user_access")
+}
+
+// =============================================================================
+// Catalog & storage
+// =============================================================================
+
+/// Global service catalog (not tenant-scoped). Tenants enable via TenantService.
+model Service {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key         String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenantServices TenantService[]
+
+  @@map("services")
+}
+
+model FileObject {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  bucket       String
+  objectKey    String   @map("object_key")
+  fileName     String   @map("file_name")
+  mimeType     String   @map("mime_type")
+  sizeBytes    BigInt   @map("size_bytes")
+  uploadedById String?  @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  uploadedBy      User?            @relation("UploadedFiles", fields: [uploadedById], references: [id], onDelete: SetNull)
+  taskAttachments TaskAttachment[]
+
+  @@unique([bucket, objectKey])
+  @@index([tenantId])
+  @@map("files")
+}
+
+model AuditLog {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String?        @map("tenant_id") @db.Uuid
+  actorType      AuditActorType @map("actor_type")
+  actorUserId    String?        @map("actor_user_id") @db.Uuid
+  actorPlatformId String?       @map("actor_platform_id") @db.Uuid
+  action         String
+  resource       String?
+  resourceId     String?        @map("resource_id")
+  metadata       Json           @default("{}")
+  ipAddress      String?        @map("ip_address")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  tenant         Tenant?       @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  actorUser      User?         @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorPlatform  PlatformUser? @relation(fields: [actorPlatformId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([createdAt])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+// =============================================================================
+// Core business domain (Phase 2)
+// =============================================================================
+
+model BusinessUnit {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String       @map("tenant_id") @db.Uuid
+  key         String
+  name        String
+  description String?
+  status      EntityStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  deletedAt   DateTime?    @map("deleted_at")
+  createdById String?      @map("created_by") @db.Uuid
+  updatedById String?      @map("updated_by") @db.Uuid
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy   User?        @relation("BusinessUnitCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy   User?        @relation("BusinessUnitUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  departments Department[]
+  teams       Team[]
+  teamMembers TeamMember[]
+  userLinks   UserBusinessUnit[]
+  clientLinks ClientWorkspaceBusinessUnit[]
+  clientWorkspaces ClientWorkspace[]
+  crmClients  CrmClient[]
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, deletedAt])
+  @@map("business_units")
+}
+
+model Department {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  businessUnitId String?      @map("business_unit_id") @db.Uuid
+  key            String
+  name           String
+  description    String?
+  status         EntityStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  createdById    String?      @map("created_by") @db.Uuid
+  updatedById    String?      @map("updated_by") @db.Uuid
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  businessUnit BusinessUnit? @relation(fields: [businessUnitId], references: [id], onDelete: SetNull)
+  createdBy    User?         @relation("DepartmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy    User?         @relation("DepartmentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@index([tenantId, businessUnitId])
+  @@index([tenantId, deletedAt])
+  @@map("departments")
+}
+
+model Position {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String       @map("tenant_id") @db.Uuid
+  key         String
+  name        String
+  description String?
+  status      EntityStatus @default(ACTIVE)
+  isSystem    Boolean      @default(false) @map("is_system")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  deletedAt   DateTime?    @map("deleted_at")
+  createdById String?      @map("created_by") @db.Uuid
+  updatedById String?      @map("updated_by") @db.Uuid
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy   User?        @relation("PositionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy   User?        @relation("PositionUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  teamMembers TeamMember[]
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@index([tenantId, deletedAt])
+  @@map("positions")
+}
+
+model Team {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  businessUnitId String       @map("business_unit_id") @db.Uuid
+  key            String
+  name           String
+  description    String?
+  status         EntityStatus @default(ACTIVE)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  createdById    String?      @map("created_by") @db.Uuid
+  updatedById    String?      @map("updated_by") @db.Uuid
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  businessUnit BusinessUnit @relation(fields: [businessUnitId], references: [id], onDelete: Restrict)
+  createdBy    User?        @relation("TeamCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy    User?        @relation("TeamUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  members        TeamMember[]
+  projects       Project[]
+  calendarEvents CalendarEvent[]
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@index([tenantId, businessUnitId])
+  @@index([tenantId, deletedAt])
+  @@map("teams")
+}
+
+model TeamMember {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String           @map("tenant_id") @db.Uuid
+  teamId         String           @map("team_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  positionId     String?          @map("position_id") @db.Uuid
+  businessUnitId String           @map("business_unit_id") @db.Uuid
+  role           TeamMemberRole   @default(MEMBER)
+  status         TeamMemberStatus @default(ACTIVE)
+  joinedAt       DateTime         @default(now()) @map("joined_at")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+  deletedAt      DateTime?        @map("deleted_at")
+  createdById    String?          @map("created_by") @db.Uuid
+  updatedById    String?          @map("updated_by") @db.Uuid
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  team         Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  position     Position?    @relation(fields: [positionId], references: [id], onDelete: SetNull)
+  businessUnit BusinessUnit @relation(fields: [businessUnitId], references: [id], onDelete: Restrict)
+  createdBy    User?        @relation("TeamMemberCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy    User?        @relation("TeamMemberUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, teamId, userId])
+  @@index([tenantId])
+  @@index([tenantId, teamId])
+  @@index([tenantId, userId])
+  @@index([tenantId, deletedAt])
+  @@map("team_members")
+}
+
+model TenantService {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String       @map("tenant_id") @db.Uuid
+  catalogId   String?      @map("catalog_id") @db.Uuid
+  key         String
+  name        String
+  description String?
+  status      EntityStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+  deletedAt   DateTime?    @map("deleted_at")
+  createdById String?      @map("created_by") @db.Uuid
+  updatedById String?      @map("updated_by") @db.Uuid
+
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  catalog   Service? @relation(fields: [catalogId], references: [id], onDelete: SetNull)
+  createdBy User?    @relation("TenantServiceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?    @relation("TenantServiceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  crmClients CrmClient[]
+  tasks      Task[]
+  briefs     Brief[]
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@index([tenantId, deletedAt])
+  @@map("tenant_services")
+}
+
+model ClientWorkspace {
+  id                      String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                String       @map("tenant_id") @db.Uuid
+  name                    String
+  company                 String?
+  logoUrl                 String?      @map("logo_url")
+  status                  EntityStatus @default(ACTIVE)
+  ownerId                 String?      @map("owner_id") @db.Uuid
+  businessUnitId          String?      @map("business_unit_id") @db.Uuid
+  primaryAccountManagerId String?      @map("primary_account_manager_id") @db.Uuid
+  timezone                String       @default("UTC")
+  notes                   String?
+  createdAt               DateTime     @default(now()) @map("created_at")
+  updatedAt               DateTime     @updatedAt @map("updated_at")
+  deletedAt               DateTime?    @map("deleted_at")
+  createdById             String?      @map("created_by") @db.Uuid
+  updatedById             String?      @map("updated_by") @db.Uuid
+
+  tenant                Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner                 User?         @relation("ClientWorkspaceOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  businessUnit          BusinessUnit? @relation(fields: [businessUnitId], references: [id], onDelete: SetNull)
+  primaryAccountManager User?         @relation("ClientWorkspaceAccountManager", fields: [primaryAccountManagerId], references: [id], onDelete: SetNull)
+  createdBy             User?         @relation("ClientWorkspaceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy             User?         @relation("ClientWorkspaceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  businessUnitLinks     ClientWorkspaceBusinessUnit[]
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, name])
+  @@map("client_workspaces")
+}
+
+model UserBusinessUnit {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  businessUnitId String   @map("business_unit_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessUnit BusinessUnit @relation(fields: [businessUnitId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, businessUnitId])
+  @@index([tenantId])
+  @@map("user_business_units")
+}
+
+model ClientWorkspaceBusinessUnit {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  clientWorkspaceId String   @map("client_workspace_id") @db.Uuid
+  businessUnitId    String   @map("business_unit_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  clientWorkspace ClientWorkspace @relation(fields: [clientWorkspaceId], references: [id], onDelete: Cascade)
+  businessUnit    BusinessUnit    @relation(fields: [businessUnitId], references: [id], onDelete: Cascade)
+
+  @@unique([clientWorkspaceId, businessUnitId])
+  @@index([tenantId])
+  @@map("client_workspace_business_units")
+}
+
+model Tag {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  name        String
+  color       String    @default("#0F766E")
+  description String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdById String?   @map("created_by") @db.Uuid
+  updatedById String?   @map("updated_by") @db.Uuid
+
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy   User?           @relation("TagCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy   User?           @relation("TagUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  assignments TagAssignment[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@index([tenantId, deletedAt])
+  @@map("tags")
+}
+
+model TagAssignment {
+  id         String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String             @map("tenant_id") @db.Uuid
+  tagId      String             @map("tag_id") @db.Uuid
+  entityType TaggableEntityType @map("entity_type")
+  entityId   String             @map("entity_id") @db.Uuid
+  createdAt  DateTime           @default(now()) @map("created_at")
+  deletedAt  DateTime?          @map("deleted_at")
+  createdById String?           @map("created_by") @db.Uuid
+  updatedById String?           @map("updated_by") @db.Uuid
+  updatedAt  DateTime           @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, tagId, entityType, entityId])
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId])
+  @@map("tag_assignments")
+}
+
+model Label {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  name        String
+  color       String    @default("#334155")
+  description String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdById String?   @map("created_by") @db.Uuid
+  updatedById String?   @map("updated_by") @db.Uuid
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy   User?             @relation("LabelCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy   User?             @relation("LabelUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  assignments LabelAssignment[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@index([tenantId, deletedAt])
+  @@map("labels")
+}
+
+model LabelAssignment {
+  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String              @map("tenant_id") @db.Uuid
+  labelId     String              @map("label_id") @db.Uuid
+  entityType  LabelableEntityType @map("entity_type")
+  entityId    String              @map("entity_id") @db.Uuid
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+  deletedAt   DateTime?           @map("deleted_at")
+  createdById String?             @map("created_by") @db.Uuid
+  updatedById String?             @map("updated_by") @db.Uuid
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  label  Label  @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, labelId, entityType, entityId])
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId])
+  @@map("label_assignments")
+}
+
+model CustomFieldDefinition {
+  id          String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String                 @map("tenant_id") @db.Uuid
+  entityType  CustomFieldEntityType  @map("entity_type")
+  key         String
+  name        String
+  description String?
+  fieldType   CustomFieldType        @map("field_type")
+  options     Json                   @default("[]")
+  isRequired  Boolean                @default(false) @map("is_required")
+  sortOrder   Int                    @default(0) @map("sort_order")
+  status      EntityStatus           @default(ACTIVE)
+  createdAt   DateTime               @default(now()) @map("created_at")
+  updatedAt   DateTime               @updatedAt @map("updated_at")
+  deletedAt   DateTime?              @map("deleted_at")
+  createdById String?                @map("created_by") @db.Uuid
+  updatedById String?                @map("updated_by") @db.Uuid
+
+  tenant    Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy User?              @relation("CustomFieldCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?              @relation("CustomFieldUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  values    CustomFieldValue[]
+
+  @@unique([tenantId, entityType, key])
+  @@index([tenantId])
+  @@index([tenantId, entityType])
+  @@index([tenantId, deletedAt])
+  @@map("custom_field_definitions")
+}
+
+model CustomFieldValue {
+  id           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String                @map("tenant_id") @db.Uuid
+  definitionId String                @map("definition_id") @db.Uuid
+  entityType   CustomFieldEntityType @map("entity_type")
+  entityId     String                @map("entity_id") @db.Uuid
+  value        Json                  @default("null")
+  createdAt    DateTime              @default(now()) @map("created_at")
+  updatedAt    DateTime              @updatedAt @map("updated_at")
+  deletedAt    DateTime?             @map("deleted_at")
+  createdById  String?               @map("created_by") @db.Uuid
+  updatedById  String?               @map("updated_by") @db.Uuid
+
+  tenant     Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  definition CustomFieldDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, definitionId, entityId])
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId])
+  @@map("custom_field_values")
+}
+
+// =============================================================================
+// CRM (Phase 3)
+// =============================================================================
+
+model CrmCompany {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  name        String
+  website     String?
+  industry    String?
+  email       String?
+  phone       String?
+  country     String?
+  city        String?
+  address     String?
+  taxNumber   String?   @map("tax_number")
+  notes       String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdById String?   @map("created_by") @db.Uuid
+  updatedById String?   @map("updated_by") @db.Uuid
+
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy User?       @relation("CrmCompanyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?       @relation("CrmCompanyUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  clients   CrmClient[]
+
+  @@index([tenantId])
+  @@index([tenantId, name])
+  @@index([tenantId, deletedAt])
+  @@map("crm_companies")
+}
+
+model CrmClient {
+  id                      String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                String          @map("tenant_id") @db.Uuid
+  name                    String
+  companyName             String?         @map("company_name")
+  companyId               String?         @map("company_id") @db.Uuid
+  logoUrl                 String?         @map("logo_url")
+  industry                String?
+  website                 String?
+  email                   String?
+  phone                   String?
+  mobile                  String?
+  country                 String?
+  city                    String?
+  timezone                String          @default("UTC")
+  taxNumber               String?         @map("tax_number")
+  commercialRegistration  String?         @map("commercial_registration")
+  address                 String?
+  status                  CrmClientStatus @default(LEAD)
+  priority                CrmPriority     @default(MEDIUM)
+  source                  String?
+  accountManagerId        String?         @map("account_manager_id") @db.Uuid
+  businessUnitId          String?         @map("business_unit_id") @db.Uuid
+  tenantServiceId         String?         @map("tenant_service_id") @db.Uuid
+  notes                   String?
+  workspaceId             String?         @map("workspace_id") @db.Uuid
+  createdAt               DateTime        @default(now()) @map("created_at")
+  updatedAt               DateTime        @updatedAt @map("updated_at")
+  deletedAt               DateTime?       @map("deleted_at")
+  createdById             String?         @map("created_by") @db.Uuid
+  updatedById             String?         @map("updated_by") @db.Uuid
+
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  company        CrmCompany?    @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  accountManager User?          @relation("CrmClientAccountManager", fields: [accountManagerId], references: [id], onDelete: SetNull)
+  businessUnit   BusinessUnit?  @relation(fields: [businessUnitId], references: [id], onDelete: SetNull)
+  tenantService  TenantService? @relation(fields: [tenantServiceId], references: [id], onDelete: SetNull)
+  createdBy      User?          @relation("CrmClientCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy      User?          @relation("CrmClientUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  contacts   CrmContact[]
+  deals      CrmDeal[]
+  activities CrmActivity[]
+  meetings   CrmMeeting[]
+  notesList  CrmNote[]
+  folders    CrmClientFolder[]
+  files      CrmClientFile[]
+  contracts  CrmContract[]
+  projects        Project[]
+  invoices        Invoice[]
+  tickets         SupportTicket[]
+  briefs          Brief[]
+  conversations   Conversation[]
+  calendarEvents  CalendarEvent[]
+  reportSchedules ReportSchedule[]
+  generatedReports GeneratedReport[]
+  brandKits         ClientBrandKit[]
+  websiteWorkspaces WebsiteWorkspace[]
+  userAccess        ClientUserAccess[]
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, priority])
+  @@index([tenantId, accountManagerId])
+  @@index([tenantId, name])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, email])
+  @@map("crm_clients")
+}
+
+model CrmContact {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  clientId       String    @map("client_id") @db.Uuid
+  firstName      String    @map("first_name")
+  lastName       String    @map("last_name")
+  jobTitle       String?   @map("job_title")
+  email          String?
+  phone          String?
+  whatsapp       String?
+  linkedIn       String?   @map("linkedin")
+  birthday       DateTime? @db.Date
+  notes          String?
+  isPrimary      Boolean   @default(false) @map("is_primary")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
+  createdById    String?   @map("created_by") @db.Uuid
+  updatedById    String?   @map("updated_by") @db.Uuid
+
+  tenant             Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client             CrmClient            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy          User?                @relation("CrmContactCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy          User?                @relation("CrmContactUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  meetingAttendances CrmMeetingAttendee[]
+
+  @@index([tenantId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, deletedAt])
+  @@map("crm_contacts")
+}
+
+model CrmPipelineStage {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  key         String
+  name        String
+  probability Int       @default(0)
+  sortOrder   Int       @default(0) @map("sort_order")
+  color       String    @default("#0F766E")
+  isWon       Boolean   @default(false) @map("is_won")
+  isLost      Boolean   @default(false) @map("is_lost")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdById String?   @map("created_by") @db.Uuid
+  updatedById String?   @map("updated_by") @db.Uuid
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deals  CrmDeal[]
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+  @@index([tenantId, sortOrder])
+  @@map("crm_pipeline_stages")
+}
+
+model CrmDeal {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  clientId          String    @map("client_id") @db.Uuid
+  stageId           String    @map("stage_id") @db.Uuid
+  title             String
+  amount            Decimal   @default(0) @db.Decimal(14, 2)
+  currency          String    @default("USD")
+  probability       Int       @default(0)
+  expectedCloseDate DateTime? @map("expected_close_date") @db.Date
+  ownerId           String?   @map("owner_id") @db.Uuid
+  sortOrder         Int       @default(0) @map("sort_order")
+  notes             String?
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  deletedAt         DateTime? @map("deleted_at")
+  createdById       String?   @map("created_by") @db.Uuid
+  updatedById       String?   @map("updated_by") @db.Uuid
+
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client    CrmClient        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  stage     CrmPipelineStage @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  owner     User?            @relation("CrmDealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdBy User?            @relation("CrmDealCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?            @relation("CrmDealUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  activities CrmActivity[]
+
+  @@index([tenantId])
+  @@index([tenantId, stageId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, deletedAt])
+  @@map("crm_deals")
+}
+
+model CrmActivity {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String          @map("tenant_id") @db.Uuid
+  clientId    String          @map("client_id") @db.Uuid
+  dealId      String?         @map("deal_id") @db.Uuid
+  type        CrmActivityType
+  title       String
+  body        String?
+  metadata    Json            @default("{}")
+  occurredAt  DateTime        @default(now()) @map("occurred_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+  deletedAt   DateTime?       @map("deleted_at")
+  createdById String?         @map("created_by") @db.Uuid
+  updatedById String?         @map("updated_by") @db.Uuid
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client    CrmClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  deal      CrmDeal?  @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  createdBy User?     @relation("CrmActivityCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?     @relation("CrmActivityUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, clientId, occurredAt])
+  @@index([tenantId, type])
+  @@index([tenantId, deletedAt])
+  @@map("crm_activities")
+}
+
+model CrmMeeting {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId           String             @map("tenant_id") @db.Uuid
+  clientId           String             @map("client_id") @db.Uuid
+  projectId          String?            @map("project_id") @db.Uuid
+  title              String
+  startsAt           DateTime           @map("starts_at")
+  durationMin        Int                @default(30) @map("duration_min")
+  notes              String?
+  followUpAt         DateTime?          @map("follow_up_at")
+  outcome            CrmMeetingOutcome  @default(SCHEDULED)
+  conferenceUrl      String?            @map("conference_url")
+  conferenceProvider String?            @map("conference_provider")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  deletedAt          DateTime?          @map("deleted_at")
+  createdById        String?            @map("created_by") @db.Uuid
+  updatedById        String?            @map("updated_by") @db.Uuid
+
+  tenant     Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client     CrmClient            @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project    Project?             @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdBy  User?                @relation("CrmMeetingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy  User?                @relation("CrmMeetingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  attendees  CrmMeetingAttendee[]
+
+  @@index([tenantId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, projectId])
+  @@index([tenantId, startsAt])
+  @@index([tenantId, deletedAt])
+  @@map("crm_meetings")
+}
+
+model CrmMeetingAttendee {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  meetingId   String    @map("meeting_id") @db.Uuid
+  /// Internal team invitee
+  userId      String?   @map("user_id") @db.Uuid
+  /// Client-side invitee (CRM contact)
+  contactId   String?   @map("contact_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdById String?   @map("created_by") @db.Uuid
+  updatedById String?   @map("updated_by") @db.Uuid
+
+  meeting CrmMeeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user    User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contact CrmContact? @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, userId])
+  @@unique([meetingId, contactId])
+  @@index([tenantId])
+  @@index([tenantId, contactId])
+  @@map("crm_meeting_attendees")
+}
+
+model CrmNote {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  clientId    String    @map("client_id") @db.Uuid
+  title       String?
+  body        String
+  isPinned    Boolean   @default(false) @map("is_pinned")
+  mentions    Json      @default("[]")
+  attachments Json      @default("[]")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdById String?   @map("created_by") @db.Uuid
+  updatedById String?   @map("updated_by") @db.Uuid
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client    CrmClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy User?     @relation("CrmNoteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?     @relation("CrmNoteUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, isPinned])
+  @@index([tenantId, deletedAt])
+  @@map("crm_notes")
+}
+
+model CrmClientFolder {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String         @map("tenant_id") @db.Uuid
+  clientId    String         @map("client_id") @db.Uuid
+  key         CrmFileFolder
+  name        String
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  deletedAt   DateTime?      @map("deleted_at")
+  createdById String?        @map("created_by") @db.Uuid
+  updatedById String?        @map("updated_by") @db.Uuid
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client CrmClient       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  files  CrmClientFile[]
+
+  @@unique([tenantId, clientId, key])
+  @@index([tenantId, clientId])
+  @@map("crm_client_folders")
+}
+
+model CrmClientFile {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  clientId    String    @map("client_id") @db.Uuid
+  folderId    String?   @map("folder_id") @db.Uuid
+  fileName    String    @map("file_name")
+  mimeType    String    @map("mime_type")
+  sizeBytes   BigInt    @default(0) @map("size_bytes")
+  objectKey   String    @map("object_key")
+  version     Int       @default(1)
+  parentFileId String?  @map("parent_file_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdById String?   @map("created_by") @db.Uuid
+  updatedById String?   @map("updated_by") @db.Uuid
+
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client     CrmClient        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  folder     CrmClientFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  parentFile CrmClientFile?   @relation("CrmFileVersions", fields: [parentFileId], references: [id], onDelete: SetNull)
+  versions   CrmClientFile[]  @relation("CrmFileVersions")
+  createdBy  User?            @relation("CrmFileCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy  User?            @relation("CrmFileUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, folderId])
+  @@index([tenantId, deletedAt])
+  @@map("crm_client_files")
+}
+
+model CrmContract {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String            @map("tenant_id") @db.Uuid
+  clientId       String            @map("client_id") @db.Uuid
+  contractNumber String            @map("contract_number")
+  title          String?
+  startDate      DateTime?         @map("start_date") @db.Date
+  endDate        DateTime?         @map("end_date") @db.Date
+  renewalDate    DateTime?         @map("renewal_date") @db.Date
+  status         CrmContractStatus @default(DRAFT)
+  signedFileKey  String?           @map("signed_file_key")
+  notes          String?
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+  deletedAt      DateTime?         @map("deleted_at")
+  createdById    String?           @map("created_by") @db.Uuid
+  updatedById    String?           @map("updated_by") @db.Uuid
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client    CrmClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy User?     @relation("CrmContractCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?     @relation("CrmContractUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, contractNumber])
+  @@index([tenantId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, status])
+  @@index([tenantId, deletedAt])
+  @@map("crm_contracts")
+}
+
+enum ProjectStatus {
+  DRAFT
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum ProjectMemberRole {
+  LEAD
+  MEMBER
+}
+
+enum ProjectCraft {
+  ACCOUNT
+  DESIGN
+  COPYWRITING
+  VIDEO
+  SOCIAL
+  ADS
+  DEVELOPMENT
+  OTHER
+}
+
+enum TaskKind {
+  GENERAL
+  DESIGN
+  COPY
+  SOCIAL
+  ADS
+  VIDEO
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  BLOCKED
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskWatchKind {
+  FOLLOWER
+  WATCHER
+}
+
+enum DeliverableKind {
+  DESIGN
+  IMAGE
+  COPY
+  VIDEO
+  DOCUMENT
+  CAROUSEL
+  OTHER
+}
+
+enum DeliverableStatus {
+  DRAFT
+  IN_PROGRESS
+  SUBMITTED
+  IN_REVIEW
+  APPROVED
+  CHANGES_REQUESTED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ProjectLinkType {
+  CANVA
+  FIGMA
+  DRIVE
+  DROPBOX
+  NOTION
+  FRAME_IO
+  OTHER
+}
+
+enum SocialPlatform {
+  INSTAGRAM
+  FACEBOOK
+  TIKTOK
+  LINKEDIN
+  X
+  THREADS
+  YOUTUBE
+  SNAPCHAT
+  PINTEREST
+  OTHER
+}
+
+enum SocialPostStatus {
+  IDEA
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  SCHEDULED
+  PUBLISHED
+  FAILED
+  ARCHIVED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SLACK
+  WHATSAPP
+}
+
+enum NotificationCadence {
+  REALTIME
+  DAILY
+  WEEKLY
+}
+
+enum LeaveRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum CalendarEventType {
+  TASK_DUE
+  MEETING
+  CONTENT
+  LEAVE
+  MILESTONE
+  DELIVERABLE
+  DEADLINE
+  CUSTOM
+}
+
+enum BriefStatus {
+  DRAFT
+  SUBMITTED
+  IN_REVIEW
+  ACCEPTED
+  REJECTED
+}
+
+enum ApprovalDecision {
+  APPROVED
+  CHANGES_REQUESTED
+  REJECTED
+  SUBMITTED
+  ADVANCED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ApprovalStage {
+  DRAFT
+  INTERNAL_REVIEW
+  CREATIVE_DIRECTOR_REVIEW
+  MANAGER_REVIEW
+  CLIENT_REVIEW
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AnnotationKind {
+  PIN
+  DRAW
+  TIMESTAMP
+  PAGE
+}
+
+enum TicketStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  WAITING_ON_CLIENT
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+  CRITICAL
+}
+
+enum TicketCategory {
+  BUG
+  REVISION
+  BILLING
+  URGENT
+  GENERAL
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  OVERDUE
+  VOID
+}
+
+enum IntegrationProvider {
+  GOOGLE_CALENDAR
+  OUTLOOK
+  META
+  TIKTOK
+  LINKEDIN
+  STRIPE
+  SLACK
+  WHATSAPP
+  QUICKBOOKS
+  PENNYLANE
+  ZOOM
+  GOOGLE_MEET
+  TEAMS
+}
+
+enum IntegrationStatus {
+  DISCONNECTED
+  CONNECTED
+  ERROR
+}
+
+enum ProjectAdStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+model Project {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  clientId    String        @map("client_id") @db.Uuid
+  teamId      String?       @map("team_id") @db.Uuid
+  ownerId     String?       @map("owner_id") @db.Uuid
+  name        String
+  description String?
+  status      ProjectStatus @default(DRAFT)
+  startDate   DateTime?     @map("start_date") @db.Date
+  dueDate     DateTime?     @map("due_date") @db.Date
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+  deletedAt   DateTime?     @map("deleted_at")
+  createdById String?       @map("created_by") @db.Uuid
+  updatedById String?       @map("updated_by") @db.Uuid
+
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client       CrmClient       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  team         Team?           @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  owner        User?           @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdBy    User?           @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy    User?           @relation("ProjectUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  members      ProjectMember[]
+  links        ProjectLink[]
+  socialPosts  SocialPost[]
+  ads          ProjectAd[]
+  tasks        Task[]
+  deliverables Deliverable[]
+  comments     WorkComment[]
+  meetings     CrmMeeting[]
+  briefs            Brief[]
+  invoices          Invoice[]
+  tickets           SupportTicket[]
+  calendarEvents    CalendarEvent[]
+  websiteWorkspaces WebsiteWorkspace[]
+
+  @@index([tenantId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, status])
+  @@index([tenantId, deletedAt])
+  @@map("projects")
+}
+
+model ProjectMember {
+  id          String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String            @map("tenant_id") @db.Uuid
+  projectId   String            @map("project_id") @db.Uuid
+  userId      String            @map("user_id") @db.Uuid
+  role        ProjectMemberRole @default(MEMBER)
+  craft       ProjectCraft      @default(OTHER)
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+  deletedAt   DateTime?         @map("deleted_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([tenantId])
+  @@index([tenantId, projectId])
+  @@index([tenantId, userId])
+  @@index([tenantId, deletedAt])
+  @@map("project_members")
+}
+
+model ProjectLink {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String          @map("tenant_id") @db.Uuid
+  projectId   String          @map("project_id") @db.Uuid
+  type        ProjectLinkType @default(CANVA)
+  title       String
+  url         String
+  notes       String?
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+  deletedAt   DateTime?       @map("deleted_at")
+  createdById String?         @map("created_by") @db.Uuid
+  updatedById String?         @map("updated_by") @db.Uuid
+
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation("ProjectLinkCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?   @relation("ProjectLinkUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, projectId])
+  @@index([tenantId, type])
+  @@index([tenantId, deletedAt])
+  @@map("project_links")
+}
+
+model SocialPost {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String           @map("tenant_id") @db.Uuid
+  projectId     String           @map("project_id") @db.Uuid
+  deliverableId String?          @map("deliverable_id") @db.Uuid
+  assigneeId    String?          @map("assignee_id") @db.Uuid
+  platform      SocialPlatform   @default(INSTAGRAM)
+  title         String
+  caption       String?
+  copyText      String?          @map("copy_text")
+  hashtags      String?
+  campaign      String?
+  mediaUrl      String?          @map("media_url")
+  canvaUrl      String?          @map("canva_url")
+  status        SocialPostStatus @default(IDEA)
+  approvalStage ApprovalStage    @default(DRAFT) @map("approval_stage")
+  scheduledAt   DateTime?        @map("scheduled_at")
+  publishedAt   DateTime?        @map("published_at")
+  archivedAt    DateTime?        @map("archived_at")
+  /// Future Meta / TikTok / LinkedIn sync provider key
+  externalProvider String?       @map("external_provider")
+  externalId    String?          @map("external_id")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+  deletedAt     DateTime?        @map("deleted_at")
+  createdById   String?          @map("created_by") @db.Uuid
+  updatedById   String?          @map("updated_by") @db.Uuid
+
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deliverable Deliverable?  @relation(fields: [deliverableId], references: [id], onDelete: SetNull)
+  assignee    User?         @relation("SocialPostAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdBy   User?         @relation("SocialPostCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy   User?         @relation("SocialPostUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  comments    WorkComment[]
+  approvalEvents ApprovalEvent[]
+
+  @@index([tenantId])
+  @@index([tenantId, projectId])
+  @@index([tenantId, platform])
+  @@index([tenantId, status])
+  @@index([tenantId, campaign])
+  @@index([tenantId, approvalStage])
+  @@index([tenantId, scheduledAt])
+  @@index([tenantId, deletedAt])
+  @@map("social_posts")
+}
+
+model ProjectAd {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String          @map("tenant_id") @db.Uuid
+  projectId   String          @map("project_id") @db.Uuid
+  assigneeId  String?         @map("assignee_id") @db.Uuid
+  name        String
+  platform    SocialPlatform  @default(INSTAGRAM)
+  objective   String?
+  budget      Decimal         @default(0) @db.Decimal(14, 2)
+  currency    String          @default("USD")
+  status      ProjectAdStatus @default(DRAFT)
+  startAt     DateTime?       @map("start_at")
+  endAt       DateTime?       @map("end_at")
+  creativeUrl String?         @map("creative_url")
+  canvaUrl    String?         @map("canva_url")
+  copyText    String?         @map("copy_text")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+  deletedAt   DateTime?       @map("deleted_at")
+  createdById String?         @map("created_by") @db.Uuid
+  updatedById String?         @map("updated_by") @db.Uuid
+
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee  User?   @relation("ProjectAdAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdBy User?   @relation("ProjectAdCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?   @relation("ProjectAdUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([tenantId, projectId])
+  @@index([tenantId, status])
+  @@index([tenantId, deletedAt])
+  @@map("project_ads")
+}
+
+model Task {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String       @map("tenant_id") @db.Uuid
+  projectId       String       @map("project_id") @db.Uuid
+  assigneeId      String?      @map("assignee_id") @db.Uuid
+  parentTaskId    String?      @map("parent_task_id") @db.Uuid
+  tenantServiceId String?      @map("tenant_service_id") @db.Uuid
+  briefId         String?      @map("brief_id") @db.Uuid
+  name            String
+  description     String?
+  kind            TaskKind     @default(GENERAL)
+  status          TaskStatus   @default(TODO)
+  priority        TaskPriority @default(MEDIUM)
+  dueDate         DateTime?    @map("due_date") @db.Date
+  estimatedHours  Decimal?     @map("estimated_hours") @db.Decimal(8, 2)
+  recurrenceRule  String?      @map("recurrence_rule")
+  submittedAt     DateTime?    @map("submitted_at")
+  submissionNote  String?      @map("submission_note")
+  archivedAt      DateTime?    @map("archived_at")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+  deletedAt       DateTime?    @map("deleted_at")
+  createdById     String?      @map("created_by") @db.Uuid
+  updatedById     String?      @map("updated_by") @db.Uuid
+
+  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee      User?              @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  parentTask    Task?              @relation("TaskSubtasks", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  subtasks      Task[]             @relation("TaskSubtasks")
+  tenantService TenantService?     @relation(fields: [tenantServiceId], references: [id], onDelete: SetNull)
+  brief         Brief?             @relation(fields: [briefId], references: [id], onDelete: SetNull)
+  createdBy     User?              @relation("TaskCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy     User?              @relation("TaskUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  deliverables  Deliverable[]
+  comments      WorkComment[]
+  checklistItems TaskChecklistItem[]
+  dependenciesFrom TaskDependency[] @relation("TaskDependencyFrom")
+  dependenciesTo   TaskDependency[] @relation("TaskDependencyTo")
+  timeEntries   TimeEntry[]
+  watchers      TaskWatcher[]
+  attachments   TaskAttachment[]
+  tickets       SupportTicket[]
+
+  @@index([tenantId])
+  @@index([tenantId, projectId])
+  @@index([tenantId, assigneeId])
+  @@index([tenantId, status])
+  @@index([tenantId, parentTaskId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, archivedAt])
+  @@map("tasks")
+}
+
+model TaskWatcher {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String        @map("tenant_id") @db.Uuid
+  taskId    String        @map("task_id") @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  kind      TaskWatchKind @default(WATCHER)
+  createdAt DateTime      @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user   User   @relation("TaskWatcherUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, taskId, userId, kind])
+  @@index([tenantId, taskId])
+  @@index([tenantId, userId])
+  @@map("task_watchers")
+}
+
+model TaskAttachment {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  taskId      String    @map("task_id") @db.Uuid
+  fileId      String?   @map("file_id") @db.Uuid
+  fileName    String    @map("file_name")
+  fileUrl     String?   @map("file_url")
+  mimeType    String?   @map("mime_type")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdById String?   @map("created_by") @db.Uuid
+
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  task      Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  file      FileObject? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  createdBy User?       @relation("TaskAttachmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, taskId])
+  @@map("task_attachments")
+}
+
+model Deliverable {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String            @map("tenant_id") @db.Uuid
+  projectId      String            @map("project_id") @db.Uuid
+  taskId         String?           @map("task_id") @db.Uuid
+  assigneeId     String?           @map("assignee_id") @db.Uuid
+  name           String
+  description    String?
+  kind           DeliverableKind   @default(DESIGN)
+  assetUrl       String?           @map("asset_url")
+  canvaUrl       String?           @map("canva_url")
+  copyText       String?           @map("copy_text")
+  status         DeliverableStatus @default(DRAFT)
+  approvalStage  ApprovalStage     @default(DRAFT) @map("approval_stage")
+  submittedAt    DateTime?         @map("submitted_at")
+  submissionNote String?           @map("submission_note")
+  reviewNote     String?           @map("review_note")
+  publishedAt    DateTime?         @map("published_at")
+  archivedAt     DateTime?         @map("archived_at")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+  deletedAt      DateTime?         @map("deleted_at")
+  createdById    String?           @map("created_by") @db.Uuid
+  updatedById    String?           @map("updated_by") @db.Uuid
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task        Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  assignee    User?        @relation("DeliverableAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdBy   User?        @relation("DeliverableCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy   User?        @relation("DeliverableUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  socialPosts SocialPost[]
+  comments    WorkComment[]
+  versions    DeliverableVersion[]
+  approvalEvents ApprovalEvent[]
+  annotations Annotation[]
+
+  @@index([tenantId])
+  @@index([tenantId, projectId])
+  @@index([tenantId, taskId])
+  @@index([tenantId, kind])
+  @@index([tenantId, status])
+  @@index([tenantId, approvalStage])
+  @@index([tenantId, deletedAt])
+  @@map("deliverables")
+}
+
+model WorkComment {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  projectId        String?   @map("project_id") @db.Uuid
+  taskId           String?   @map("task_id") @db.Uuid
+  deliverableId    String?   @map("deliverable_id") @db.Uuid
+  socialPostId     String?   @map("social_post_id") @db.Uuid
+  briefId          String?   @map("brief_id") @db.Uuid
+  parentId         String?   @map("parent_id") @db.Uuid
+  authorId         String    @map("author_id") @db.Uuid
+  body             String
+  mentionedUserIds Json      @default("[]") @map("mentioned_user_ids")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  project     Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task        Task?         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  deliverable Deliverable?  @relation(fields: [deliverableId], references: [id], onDelete: Cascade)
+  socialPost  SocialPost?   @relation(fields: [socialPostId], references: [id], onDelete: Cascade)
+  brief       Brief?        @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  parent      WorkComment?  @relation("CommentThreads", fields: [parentId], references: [id], onDelete: Cascade)
+  replies     WorkComment[] @relation("CommentThreads")
+  author      User          @relation("WorkCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([tenantId, projectId])
+  @@index([tenantId, taskId, createdAt])
+  @@index([tenantId, deliverableId, createdAt])
+  @@index([tenantId, socialPostId, createdAt])
+  @@index([tenantId, briefId, createdAt])
+  @@index([tenantId, deletedAt])
+  @@map("work_comments")
+}
+
+model Invoice {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  clientId    String        @map("client_id") @db.Uuid
+  projectId   String?       @map("project_id") @db.Uuid
+  number      String
+  status      InvoiceStatus @default(DRAFT)
+  amount      Decimal       @default(0) @db.Decimal(14, 2)
+  currency    String        @default("USD")
+  dueDate     DateTime?     @map("due_date") @db.Date
+  issuedAt    DateTime?     @map("issued_at")
+  paidAt      DateTime?     @map("paid_at")
+  pdfUrl      String?       @map("pdf_url")
+  notes       String?
+  /// Logo, tax, e-invoice, seller/buyer, bank, PO, display options
+  details     Json          @default("{}")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+  deletedAt   DateTime?     @map("deleted_at")
+  createdById String?       @map("created_by") @db.Uuid
+  updatedById String?       @map("updated_by") @db.Uuid
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client    CrmClient         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project   Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  lineItems InvoiceLineItem[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, clientId])
+  @@index([tenantId, status])
+  @@index([tenantId, deletedAt])
+  @@map("invoices")
+}
+
+model InvoiceLineItem {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  invoiceId   String   @map("invoice_id") @db.Uuid
+  description String
+  quantity    Decimal  @default(1) @db.Decimal(14, 2)
+  unitPrice   Decimal  @default(0) @map("unit_price") @db.Decimal(14, 2)
+  amount      Decimal  @default(0) @db.Decimal(14, 2)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, invoiceId])
+  @@map("invoice_line_items")
+}
+
+model SupportTicket {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String          @map("tenant_id") @db.Uuid
+  clientId        String          @map("client_id") @db.Uuid
+  projectId       String?         @map("project_id") @db.Uuid
+  taskId          String?         @map("task_id") @db.Uuid
+  assigneeId      String?         @map("assignee_id") @db.Uuid
+  subject         String
+  description     String?
+  category        TicketCategory  @default(GENERAL)
+  priority        TicketPriority  @default(MEDIUM)
+  status          TicketStatus    @default(OPEN)
+  slaDueAt        DateTime?       @map("sla_due_at")
+  escalatedAt     DateTime?       @map("escalated_at")
+  assignedAt      DateTime?       @map("assigned_at")
+  firstResponseAt DateTime?       @map("first_response_at")
+  resolvedAt      DateTime?       @map("resolved_at")
+  closedAt        DateTime?       @map("closed_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+  deletedAt       DateTime?       @map("deleted_at")
+  createdById     String?         @map("created_by") @db.Uuid
+  updatedById     String?         @map("updated_by") @db.Uuid
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client   CrmClient     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project  Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  task     Task?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  assignee User?         @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdBy User?        @relation("TicketCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?        @relation("TicketUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  events   TicketEvent[]
+
+  @@index([tenantId, clientId])
+  @@index([tenantId, status])
+  @@index([tenantId, category])
+  @@index([tenantId, priority])
+  @@index([tenantId, assigneeId])
+  @@index([tenantId, slaDueAt])
+  @@index([tenantId, deletedAt])
+  @@map("support_tickets")
+}
+
+model TicketEvent {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  ticketId  String   @map("ticket_id") @db.Uuid
+  actorId   String?  @map("actor_id") @db.Uuid
+  action    String
+  fromStatus String? @map("from_status")
+  toStatus   String? @map("to_status")
+  note      String?
+  metadata  Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actor  User?         @relation("TicketEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, ticketId, createdAt])
+  @@map("ticket_events")
+}
+
+model Notification {
+  id         String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String              @map("tenant_id") @db.Uuid
+  userId     String              @map("user_id") @db.Uuid
+  type       String
+  title      String
+  body       String?
+  linkUrl    String?             @map("link_url")
+  resource   String?
+  resourceId String?             @map("resource_id") @db.Uuid
+  channel    NotificationChannel @default(IN_APP)
+  digestId   String?             @map("digest_id") @db.Uuid
+  readAt     DateTime?           @map("read_at")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  metadata   Json                @default("{}")
+
+  tenant Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User                @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  digest NotificationDigest? @relation(fields: [digestId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, userId, createdAt])
+  @@index([tenantId, userId, readAt])
+  @@index([tenantId, userId, type])
+  @@index([tenantId, digestId])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id        String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String              @map("tenant_id") @db.Uuid
+  userId    String              @map("user_id") @db.Uuid
+  channel   NotificationChannel @default(IN_APP)
+  cadence   NotificationCadence @default(REALTIME)
+  enabled   Boolean             @default(true)
+  /// Topic toggles e.g. { "task.assigned": true, "ticket.*": true }
+  topics    Json                @default("{}")
+  createdAt DateTime            @default(now()) @map("created_at")
+  updatedAt DateTime            @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId, channel])
+  @@index([tenantId, userId])
+  @@map("notification_preferences")
+}
+
+model NotificationDigest {
+  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String              @map("tenant_id") @db.Uuid
+  userId      String              @map("user_id") @db.Uuid
+  cadence     NotificationCadence
+  channel     NotificationChannel @default(EMAIL)
+  periodStart DateTime            @map("period_start")
+  periodEnd   DateTime            @map("period_end")
+  title       String
+  summaryJson Json                @default("{}") @map("summary_json")
+  itemCount   Int                 @default(0) @map("item_count")
+  sentAt      DateTime?           @map("sent_at")
+  createdAt   DateTime            @default(now()) @map("created_at")
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user          User           @relation("NotificationDigestUser", fields: [userId], references: [id], onDelete: Cascade)
+  notifications Notification[]
+
+  @@index([tenantId, userId, createdAt])
+  @@index([tenantId, cadence, periodEnd])
+  @@map("notification_digests")
+}
+
+model TaskChecklistItem {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  taskId    String    @map("task_id") @db.Uuid
+  title     String
+  done      Boolean   @default(false)
+  sortOrder Int       @default(0) @map("sort_order")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, taskId])
+  @@map("task_checklist_items")
+}
+
+model TaskDependency {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  fromTaskId String   @map("from_task_id") @db.Uuid
+  toTaskId   String   @map("to_task_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fromTask Task   @relation("TaskDependencyFrom", fields: [fromTaskId], references: [id], onDelete: Cascade)
+  toTask   Task   @relation("TaskDependencyTo", fields: [toTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, fromTaskId, toTaskId])
+  @@index([tenantId, toTaskId])
+  @@map("task_dependencies")
+}
+
+model TimeEntry {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  taskId    String    @map("task_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  minutes   Int       @default(0)
+  note      String?
+  workedAt  DateTime  @default(now()) @map("worked_at") @db.Date
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user   User   @relation("TimeEntryUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, taskId])
+  @@index([tenantId, userId])
+  @@map("time_entries")
+}
+
+model LeaveRequest {
+  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  userId       String             @map("user_id") @db.Uuid
+  startsAt     DateTime           @map("starts_at") @db.Date
+  endsAt       DateTime           @map("ends_at") @db.Date
+  reason       String?
+  status       LeaveRequestStatus @default(PENDING)
+  reviewedById String?            @map("reviewed_by") @db.Uuid
+  reviewedAt   DateTime?          @map("reviewed_at")
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+  deletedAt    DateTime?          @map("deleted_at")
+
+  tenant     Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user       User   @relation("LeaveRequestUser", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy User?  @relation("LeaveRequestApprover", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, userId])
+  @@index([tenantId, status])
+  @@index([tenantId, startsAt, endsAt])
+  @@map("leave_requests")
+}
+
+model CalendarEvent {
+  id          String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String            @map("tenant_id") @db.Uuid
+  ownerId     String?           @map("owner_id") @db.Uuid
+  clientId    String?           @map("client_id") @db.Uuid
+  projectId   String?           @map("project_id") @db.Uuid
+  teamId      String?           @map("team_id") @db.Uuid
+  type        CalendarEventType @default(CUSTOM)
+  title       String
+  description String?
+  startsAt    DateTime          @map("starts_at")
+  endsAt      DateTime?         @map("ends_at")
+  allDay      Boolean           @default(false) @map("all_day")
+  sourceType  String?           @map("source_type")
+  sourceId    String?           @map("source_id") @db.Uuid
+  /// Future Google / Outlook sync identity
+  externalId  String?           @map("external_id")
+  /// Future sync provider: GOOGLE_CALENDAR | OUTLOOK
+  externalProvider String?      @map("external_provider")
+  metadata    Json              @default("{}")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+  deletedAt   DateTime?         @map("deleted_at")
+
+  tenant  Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner   User?      @relation("CalendarEventOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  client  CrmClient? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  project Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  team    Team?      @relation(fields: [teamId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, startsAt])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, projectId])
+  @@index([tenantId, teamId])
+  @@index([tenantId, sourceType, sourceId])
+  @@index([tenantId, externalProvider, externalId])
+  @@map("calendar_events")
+}
+
+model BriefTemplate {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  serviceKey    String    @map("service_key")
+  name          String
+  schemaJson    Json      @default("{}") @map("schema_json")
+  taskBlueprint Json      @default("[]") @map("task_blueprint")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  briefs Brief[]
+
+  @@index([tenantId, serviceKey])
+  @@map("brief_templates")
+}
+
+model Brief {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String      @map("tenant_id") @db.Uuid
+  clientId        String      @map("client_id") @db.Uuid
+  projectId       String?     @map("project_id") @db.Uuid
+  templateId      String?     @map("template_id") @db.Uuid
+  tenantServiceId String?     @map("tenant_service_id") @db.Uuid
+  assigneeId      String?     @map("assignee_id") @db.Uuid
+  title           String
+  serviceKey      String      @map("service_key")
+  status          BriefStatus @default(DRAFT)
+  payload         Json        @default("{}")
+  reviewNote      String?     @map("review_note")
+  reviewedAt      DateTime?   @map("reviewed_at")
+  reviewedById    String?     @map("reviewed_by") @db.Uuid
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+  deletedAt       DateTime?   @map("deleted_at")
+  createdById     String?     @map("created_by") @db.Uuid
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client        CrmClient      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project       Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  template      BriefTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  tenantService TenantService? @relation(fields: [tenantServiceId], references: [id], onDelete: SetNull)
+  assignee      User?          @relation("BriefAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdBy     User?          @relation("BriefCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  reviewedBy    User?          @relation("BriefReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  tasks         Task[]
+  comments      WorkComment[]
+
+  @@index([tenantId, clientId])
+  @@index([tenantId, status])
+  @@index([tenantId, deletedAt])
+  @@map("briefs")
+}
+
+model DeliverableVersion {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  deliverableId String   @map("deliverable_id") @db.Uuid
+  version       Int
+  assetUrl      String?  @map("asset_url")
+  changeNotes   String?  @map("change_notes")
+  createdAt     DateTime @default(now()) @map("created_at")
+  createdById   String?  @map("created_by") @db.Uuid
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deliverable Deliverable  @relation(fields: [deliverableId], references: [id], onDelete: Cascade)
+  annotations Annotation[]
+
+  @@unique([tenantId, deliverableId, version])
+  @@index([tenantId, deliverableId])
+  @@map("deliverable_versions")
+}
+
+model ApprovalEvent {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String           @map("tenant_id") @db.Uuid
+  actorId       String           @map("actor_id") @db.Uuid
+  decision      ApprovalDecision
+  note          String?
+  fromStage     ApprovalStage?   @map("from_stage")
+  toStage       ApprovalStage?   @map("to_stage")
+  fromStatus    String?          @map("from_status")
+  toStatus      String?          @map("to_status")
+  deliverableId String?          @map("deliverable_id") @db.Uuid
+  socialPostId  String?          @map("social_post_id") @db.Uuid
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actor       User         @relation("ApprovalEventActor", fields: [actorId], references: [id], onDelete: Cascade)
+  deliverable Deliverable? @relation(fields: [deliverableId], references: [id], onDelete: Cascade)
+  socialPost  SocialPost?  @relation(fields: [socialPostId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, deliverableId])
+  @@index([tenantId, socialPostId])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, toStage])
+  @@map("approval_events")
+}
+
+model Annotation {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String         @map("tenant_id") @db.Uuid
+  deliverableId String         @map("deliverable_id") @db.Uuid
+  versionId     String?        @map("version_id") @db.Uuid
+  authorId      String         @map("author_id") @db.Uuid
+  kind          AnnotationKind @default(PIN)
+  body          String
+  x             Float?
+  y             Float?
+  pathJson      Json?          @map("path_json")
+  pageNumber    Int?           @map("page_number")
+  timestampSec  Float?         @map("timestamp_sec")
+  color         String?        @default("#E11D48")
+  resolvedAt    DateTime?      @map("resolved_at")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+  deletedAt     DateTime?      @map("deleted_at")
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deliverable Deliverable         @relation(fields: [deliverableId], references: [id], onDelete: Cascade)
+  version     DeliverableVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  author      User                @relation("AnnotationAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, deliverableId])
+  @@index([tenantId, versionId])
+  @@index([tenantId, kind])
+  @@map("annotations")
+}
+
+model Conversation {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  clientId    String    @map("client_id") @db.Uuid
+  staffUserId String?   @map("staff_user_id") @db.Uuid
+  subject     String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client    CrmClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  staffUser User?     @relation("ConversationStaff", fields: [staffUserId], references: [id], onDelete: SetNull)
+  messages  Message[]
+
+  @@index([tenantId, clientId])
+  @@map("conversations")
+}
+
+model Message {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  senderId       String    @map("sender_id") @db.Uuid
+  body           String
+  createdAt      DateTime  @default(now()) @map("created_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, conversationId, createdAt])
+  @@map("messages")
+}
+
+model TenantIntegration {
+  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String              @map("tenant_id") @db.Uuid
+  provider    IntegrationProvider
+  status      IntegrationStatus   @default(DISCONNECTED)
+  credentials Json                @default("{}")
+  metadata    Json                @default("{}")
+  connectedAt DateTime?           @map("connected_at")
+  lastSyncAt  DateTime?           @map("last_sync_at")
+  lastError   String?             @map("last_error")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, provider])
+  @@index([tenantId])
+  @@map("tenant_integrations")
+}
+
+model ReportSchedule {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  clientId    String?   @map("client_id") @db.Uuid
+  name        String
+  cron        String    @default("0 9 * * 1")
+  reportType  String    @map("report_type")
+  recipients  Json      @default("[]")
+  enabled     Boolean   @default(true)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdById String?   @map("created_by") @db.Uuid
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client    CrmClient?        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy User?             @relation("ReportScheduleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  reports   GeneratedReport[]
+
+  @@index([tenantId])
+  @@map("report_schedules")
+}
+
+model GeneratedReport {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  scheduleId String?  @map("schedule_id") @db.Uuid
+  clientId   String?  @map("client_id") @db.Uuid
+  reportType String   @map("report_type")
+  title      String
+  payload    Json     @default("{}")
+  fileUrl    String?  @map("file_url")
+  format     String   @default("JSON")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  schedule ReportSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  client   CrmClient?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, clientId])
+  @@map("generated_reports")
+}
+
+/// Phase 16 — Website Studio workspace for a website project.
+model WebsiteWorkspace {
+  id           String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String                  @map("tenant_id") @db.Uuid
+  clientId     String                  @map("client_id") @db.Uuid
+  projectId    String?                 @map("project_id") @db.Uuid
+  name         String
+  status       WebsiteWorkspaceStatus  @default(DISCOVERY)
+  pages        Json                    @default("[]")
+  sitemap      Json                    @default("[]")
+  wireframes   Json                    @default("[]")
+  ui           Json                    @default("{}")
+  development  Json                    @default("{}")
+  qa           Json                    @default("{}")
+  deployment   Json                    @default("{}")
+  hosting      Json                    @default("{}")
+  domain       Json                    @default("{}")
+  cms          Json                    @default("{}")
+  seo          Json                    @default("{}")
+  notes        String?
+  createdAt    DateTime                @default(now()) @map("created_at")
+  updatedAt    DateTime                @updatedAt @map("updated_at")
+  deletedAt    DateTime?               @map("deleted_at")
+  createdById  String?                 @map("created_by") @db.Uuid
+  updatedById  String?                 @map("updated_by") @db.Uuid
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client    CrmClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project   Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdBy User?     @relation("WebsiteWorkspaceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?     @relation("WebsiteWorkspaceUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, clientId, name])
+  @@index([tenantId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, projectId])
+  @@index([tenantId, status])
+  @@index([tenantId, deletedAt])
+  @@map("website_workspaces")
+}
+
+/// Phase 15 — Branding Studio kit (colors, type, guidelines, checklist).
+model ClientBrandKit {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String         @map("tenant_id") @db.Uuid
+  clientId    String         @map("client_id") @db.Uuid
+  name        String
+  status      BrandKitStatus @default(DRAFT)
+  colors      Json           @default("[]")
+  typography  Json           @default("[]")
+  guidelines  Json           @default("{}")
+  checklist   Json           @default("[]")
+  notes       String?
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  deletedAt   DateTime?      @map("deleted_at")
+  createdById String?        @map("created_by") @db.Uuid
+  updatedById String?        @map("updated_by") @db.Uuid
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client    CrmClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy User?     @relation("BrandKitCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?     @relation("BrandKitUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, clientId, name])
+  @@index([tenantId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, status])
+  @@index([tenantId, deletedAt])
+  @@map("client_brand_kits")
+}

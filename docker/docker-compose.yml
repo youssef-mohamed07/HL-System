@@ -1,0 +1,112 @@
+name: hl-erp
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hl_erp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hl_erp_secret_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-hl_erp}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-hl_erp} -d ${POSTGRES_DB:-hl_erp}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-hl_minio_access}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-hl_minio_secret_change_me}
+    ports:
+      - '${MINIO_PORT:-9000}:9000'
+      - '9001:9001'
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:9000/minio/health/live']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - '1025:1025'
+      - '8025:8025'
+
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-hl_erp}:${POSTGRES_PASSWORD:-hl_erp_secret_change_me}@postgres:5432/${POSTGRES_DB:-hl_erp}?schema=public
+      REDIS_HOST: redis
+      REDIS_URL: redis://redis:6379
+      MINIO_ENDPOINT: minio
+      SMTP_HOST: mailpit
+      API_URL: http://localhost:4000
+    ports:
+      - '4000:4000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+      NEXT_PUBLIC_APP_NAME: HighLevel ERP
+    ports:
+      - '3000:3000'
+    depends_on:
+      - api
+
+  admin:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.admin
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_ADMIN_API_URL: http://localhost:4000/api/v1
+      NEXT_PUBLIC_ADMIN_APP_NAME: HighLevel Platform
+    ports:
+      - '3001:3001'
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:

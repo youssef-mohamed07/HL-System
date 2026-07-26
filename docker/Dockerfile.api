@@ -1,0 +1,27 @@
+FROM node:20-alpine AS base
+RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
+WORKDIR /app
+
+FROM base AS deps
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml* turbo.json .npmrc ./
+COPY packages ./packages
+COPY apps/api ./apps/api
+RUN pnpm install --frozen-lockfile=false
+
+FROM deps AS build
+RUN pnpm --filter @hl/shared build \
+  && pnpm --filter @hl/auth build \
+  && pnpm --filter @hl/config build \
+  && pnpm --filter @hl/database db:generate \
+  && pnpm --filter @hl/database build \
+  && pnpm --filter @hl/api build
+
+FROM node:20-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
+
+COPY --from=build /app /app
+
+EXPOSE 4000
+CMD ["sh", "-c", "pnpm --filter @hl/database db:migrate && pnpm --filter @hl/api start:prod"]
